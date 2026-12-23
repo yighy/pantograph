@@ -9,6 +9,10 @@ and versions follow [Semantic Versioning](https://semver.org/). Full notes for e
 
 ## [Unreleased]
 
+### Added
+- **Tap to undo**: tap the canvas with two fingers to undo, with three to redo. It works in
+  fullscreen, where the buttons are hidden.
+
 ### Fixed
 - Dragging the button to move it no longer selects anything with the wand or colour select, nor
   drops or lifts the selection already there.

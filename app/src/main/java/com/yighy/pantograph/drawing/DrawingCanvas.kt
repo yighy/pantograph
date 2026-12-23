@@ -28,9 +28,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -52,6 +54,8 @@ fun DrawingCanvas(
     val canvasHeight by remember(viewModel) { viewModel.uiState.map { it.canvasHeight }.distinctUntilChanged() }.collectAsState(1920)
     val fitToScreenTrigger by remember(viewModel) { viewModel.uiState.map { it.fitToScreenTrigger }.distinctUntilChanged() }.collectAsState(0)
 
+    val haptics = LocalHapticFeedback.current
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -62,14 +66,29 @@ fun DrawingCanvas(
                     val down = awaitFirstDown(requireUnconsumed = true)
                     var totalDrag = Offset.Zero
                     var isMultiTouch = false
+                    val tap = MultiFingerTap(
+                        slopPx = viewConfiguration.touchSlop * MultiFingerTap.SLOP_FACTOR,
+                        // Past it, fingers are resting. No shorter, since three of them take a
+                        // moment to all come and go.
+                        timeoutMillis = viewConfiguration.longPressTimeoutMillis
+                    )
+                    tap.track(down.id.value, down.position, down.uptimeMillis)
+                    // As it was when the second finger landed.
+                    var stateBefore = viewModel.uiState.value
                     // The anchor needs to know: with it armed, each contact is one line.
                     viewModel.setDrawFinger(true)
                     
                     do {
                         val event = awaitPointerEvent()
+                        event.changes.forEach {
+                            tap.track(it.id.value, it.position, it.uptimeMillis, taken = it.isConsumed)
+                        }
                         if (event.changes.size > 1) {
                             // A second finger turns this into a pinch, which draws nothing.
-                            if (!isMultiTouch) viewModel.setDrawFinger(false)
+                            if (!isMultiTouch) {
+                                stateBefore = viewModel.uiState.value
+                                viewModel.setDrawFinger(false)
+                            }
                             isMultiTouch = true
                             val zoom = event.calculateZoom()
                             val pan = event.calculatePan()
@@ -93,6 +112,26 @@ fun DrawingCanvas(
                     
                     if (!isMultiTouch && totalDrag.getDistance() < 10f) {
                         viewModel.togglePen()
+                    }
+
+                    // Two fingers undo and three redo: in fullscreen the buttons are gone. Not
+                    // while the pen is in use, when a second finger is a hand coming to rest and
+                    // the buttons are off as well.
+                    val fingers = tap.fingers
+                    if (fingers >= 2) {
+                        // The pinch follows from the first pixel, so a tap has nudged the canvas
+                        // a little. Left there, a run of undos would walk it off and tilt it.
+                        viewModel.restoreTransform(stateBefore)
+                        val state = viewModel.uiState.value
+                        if (!stateBefore.isPenEngaged && !state.isPenEngaged) {
+                            val undoes = fingers == 2 && state.canUndo
+                            val redoes = fingers == 3 && state.canRedo
+                            if (undoes) viewModel.undo()
+                            if (redoes) viewModel.redo()
+                            if (undoes || redoes) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        }
                     }
                 }
             },

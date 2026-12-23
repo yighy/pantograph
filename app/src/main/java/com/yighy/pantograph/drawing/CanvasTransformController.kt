@@ -64,6 +64,17 @@ class CanvasTransformController(
         }
     }
 
+    /** Puts the canvas back where it sat in [before], for a pinch that turned out to be a tap. */
+    fun restore(before: DrawingState) {
+        session.update {
+            it.copy(
+                canvasScale = before.canvasScale,
+                canvasOffset = before.canvasOffset,
+                canvasRotation = before.canvasRotation
+            )
+        }
+    }
+
     fun fitToScreen(screenWidth: Float, screenHeight: Float, animate: Boolean = false) {
         val state = session.value
         if (state.canvasWidth <= 0 || state.canvasHeight <= 0) return

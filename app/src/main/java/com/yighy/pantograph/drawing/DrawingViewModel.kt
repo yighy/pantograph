@@ -861,12 +861,16 @@ class DrawingViewModel(
         // Undo while a selection is floating cancels the move; a closed selection is kept
         // (it's a drawing mask now) and undo applies to strokes as usual
         if (session.value.floatingBitmap != null) { selection.cancel(); return }
+        // What a button still held did may be what goes: dragging it then has nothing left to
+        // take back, and would pop an older entry in its place.
+        pressPushedEntry = false
         history.undo()
     }
 
     fun redo() {
         if (session.value.isPenDown) return
         if (session.value.floatingBitmap != null) { selection.cancel(); return }
+        pressPushedEntry = false
         history.redo()
     }
 
@@ -939,6 +943,7 @@ class DrawingViewModel(
 
     fun updateZoom(s: Float) = viewport.zoom(s)
     fun updateTransform(zoom: Float, pan: Offset, rotation: Float) = viewport.transform(zoom, pan, rotation)
+    fun restoreTransform(before: DrawingState) = viewport.restore(before)
     fun fitToScreen(screenWidth: Float, screenHeight: Float, animate: Boolean = false) =
         viewport.fitToScreen(screenWidth, screenHeight, animate)
     fun requestFitToScreen() = viewport.requestFitToScreen()
