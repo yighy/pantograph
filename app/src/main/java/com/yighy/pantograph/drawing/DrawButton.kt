@@ -145,16 +145,19 @@ internal fun DrawButton(
                                     // This branch silently discards the stroke you may
                                     // have thought you were drawing, so say so.
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    // Path and selection keep their own account of what a
+                                    // press did: aborting a stroke would pop an entry that
+                                    // is not this press's. And they need it taken back while
+                                    // the press still is one, since the release is what
+                                    // makes a point or an outline stay.
+                                    val isPath = currentDrawingMode is DrawingMode.Path
+                                    val isSelection = currentDrawingMode.isSelectionTool()
+                                    if (isPath) viewModel.abortPathPress()
+                                    if (isSelection) viewModel.abortSelectionPress()
                                     viewModel.releasePen()
-                                    // Only abort stroke if we were actually drawing (not picking color or selecting)
-                                    val isSelectionMode = currentDrawingMode.isSelectionTool()
-                                    if (currentDrawingMode is DrawingMode.Path) {
-                                        // The path tool pushes no history entry until the
-                                        // curve is committed, so aborting a stroke here
-                                        // would pop somebody else's. It has its own way of
-                                        // taking back the point this press just placed.
-                                        viewModel.abortPathPress()
-                                    } else if (!currentEyeDropperMode && !isSelectionMode) {
+                                    // A stroke is the other way round: its entry is pushed by
+                                    // the release. Picking a colour drew nothing to take back.
+                                    if (!isPath && !isSelection && !currentEyeDropperMode) {
                                         viewModel.abortCurrentStroke()
                                     }
                                 } else {

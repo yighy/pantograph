@@ -14,6 +14,7 @@ import com.yighy.pantograph.data.LayerEntity
 import com.yighy.pantograph.data.ProjectRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -52,6 +53,15 @@ class SelectionController(
 
     /** True while the floating selection holds an imported image whose layer isn't created yet. */
     private var pendingImport = false
+
+    /**
+     * The selection as the press under way found it, so [abortPress] can put it back. A press
+     * changes it at once - drops it to start an outline, lifts it, or replaces it with a wand's.
+     */
+    private var beforePress: DrawingState? = null
+
+    /** The wand or colour selection being worked out. It lands well after the press that asked. */
+    private var magicJob: Job? = null
 
     // ============================ Geometry helpers ============================
 
@@ -117,8 +127,12 @@ class SelectionController(
     }
 
     fun handlePen(down: Boolean, state: DrawingState) {
+        // Let through, the press is no longer one to take back. Ahead of the check below: the
+        // wand never lowers the pen, so its release stops there.
+        if (!down) beforePress = null
         if (state.isPenDown == down) return
         if (down) {
+            beforePress = state
             engine.resetDistance()
             val pos = state.brushPosition
             when {
@@ -168,6 +182,43 @@ class SelectionController(
         }
     }
 
+    /** A new press is starting, whether or not it reaches the selection: the last one stands. */
+    fun forgetPress() {
+        beforePress = null
+    }
+
+    /**
+     * Takes back what the press did, leaving the selection as it was before it.
+     *
+     * For the button's own drag-to-reposition, which starts as a press like any other. Has to
+     * come before the pen is released: the release is what lets a press stand.
+     */
+    fun abortPress() {
+        val before = beforePress ?: return
+        beforePress = null
+        magicJob?.cancel()
+        magicJob = null
+        // Lifted by this press: the pixels go back to the layer they were cut from.
+        if (before.floatingBitmap == null && session.value.floatingBitmap != null) {
+            history.abortLastEntry()
+            floatingFromCut = false
+            floatingSourceLayerId = null
+        }
+        session.update { it.copy(
+            isPenDown = false,
+            selectionPoints = before.selectionPoints,
+            isSelectionClosed = before.isSelectionClosed,
+            selectionMask = before.selectionMask,
+            floatingBitmap = before.floatingBitmap,
+            floatingOrigin = before.floatingOrigin,
+            floatingOffset = before.floatingOffset,
+            floatingScale = before.floatingScale,
+            floatingRotation = before.floatingRotation,
+            renderVersion = it.renderVersion + 1
+        ) }
+        engine.endStroke()
+    }
+
     /**
      * Wand (contiguous flood by color similarity) and Color (every similar pixel on the
      * active layer) selections. Both use the fill tolerance setting.
@@ -179,7 +230,7 @@ class SelectionController(
         val startY = pos.y.toInt().coerceIn(0, layerBitmap.height - 1)
         val tolerance = state.fillTolerance.toInt()
 
-        scope.launch(Dispatchers.Default) {
+        magicJob = scope.launch(Dispatchers.Default) {
             val w = layerBitmap.width
             val h = layerBitmap.height
             val pixels = IntArray(w * h)

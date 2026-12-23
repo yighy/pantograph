@@ -485,7 +485,10 @@ class DrawingViewModel(
     fun setPenDown(down: Boolean) {
         val state = session.value
         // Per press, and before the guards below, several of which return without pushing.
-        if (down) pressPushedEntry = false
+        if (down) {
+            pressPushedEntry = false
+            selection.forgetPress()
+        }
 
         // Priority to Eye Dropper
         if (down && state.isEyeDropperMode) {
@@ -872,7 +875,11 @@ class DrawingViewModel(
 
     fun togglePathClosed() = path.toggleClosed()
 
+    /** Before [releasePen], which would let the point stand. */
     fun abortPathPress() = path.abortPress()
+
+    /** Before [releasePen], which would let the selection stand. */
+    fun abortSelectionPress() = selection.abortPress()
 
     fun togglePathPointCorner() = path.togglePointCorner()
 

@@ -9,6 +9,11 @@ and versions follow [Semantic Versioning](https://semver.org/). Full notes for e
 
 ## [Unreleased]
 
+### Fixed
+- Dragging the button to move it no longer selects anything with the wand or colour select, nor
+  drops or lifts the selection already there.
+- Dragging the button to move it with Path on no longer leaves a point behind.
+
 ## [0.23.1] - 2026-11-25
 
 ### Fixed
